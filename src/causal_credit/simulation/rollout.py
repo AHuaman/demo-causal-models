@@ -23,7 +23,7 @@ LEVEL = 8.0  # baseline arrears rate
 AGENCY_SD = 1.5  # persistent differences between agencies
 TREND_PER_MONTH = 0.03  # common drift
 SEASON_AMPLITUDE = 0.5  # common yearly seasonality
-NOISE_SD = 0.35  # month-by-agency shock
+NOISE_SD = 0.15  # month-by-agency shock
 
 
 def _agencies_per_region(n_agencies: int) -> np.ndarray:
