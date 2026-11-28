@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from causal_credit.estimators import (
+    REGULARIZED_LGBM_PARAMS,
     aipw_ate,
     difference_in_means,
     effective_sample_size,
@@ -59,6 +60,21 @@ def test_cross_fitting_reduces_error(camp):
     a_cf = aipw_ate(y, t, cf.e, cf.mu0, cf.mu1)
     assert abs(a_nocf - truth) > abs(a_cf - truth)
     assert abs(a_nocf - a_cf) > 0.005
+
+
+def test_regularized_cross_fit_lands_near_truth(camp):
+    y, t = _yt(camp)
+    n = fit_nuisances(
+        camp.observed,
+        "limit_increase",
+        "default_12m",
+        COVARIATES,
+        learner="lightgbm",
+        cross_fit=True,
+        lgbm_params=REGULARIZED_LGBM_PARAMS,
+        seed=0,
+    )
+    assert abs(aipw_ate(y, t, n.e, n.mu0, n.mu1) - camp.params["true_ate"]) < 0.012
 
 
 def test_aipw_finite_with_extreme_propensities():
