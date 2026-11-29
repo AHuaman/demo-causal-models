@@ -4,19 +4,54 @@ Guía para dictar la Parte 4 del curso, inferencia causal. Los datos de todos lo
 
 ## Agenda
 
-Pendiente. Se completa con los tiempos medidos cuando estén los ocho notebooks.
+La parte central, los bloques 1 a 6 y el cierre, dura unas 3 h 10 min con la pausa. Con los bloques 7 y 8 llega a unas 4 h 5 min. La columna "Ejecución" es lo que tarda el notebook completo de punta a punta, medido con `uv run pytest -m slow --durations=0` en la Mac del instructor (Apple M5 Pro, Python 3.13), con DoWhy ya compilado por `doctor`. En otras máquinas variará.
+
+| # | Bloque | Notebook | Tiempo en clase | Ejecución | Mitad |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Preparación (`uv sync`, `doctor`) | | antes de clase | | |
+| 1 | SHAP no es causal | [01](../notebooks/01_shap_no_es_causal.ipynb) | 20 min | 3.8 s | central |
+| 2 | ¿Predicción o causalidad? | [02](../notebooks/02_prediccion_o_causalidad.ipynb) | 25 min | 1.7 s | central |
+| 3 | DAGs y controles | [03](../notebooks/03_dags_y_controles.ipynb) | 35 min | 2.9 s | central |
+| | Pausa | | 10 min | | |
+| 4 | Ajuste, IPW y AIPW | [04](../notebooks/04_ajuste_ipw_aipw.ipynb) | 35 min | 4.7 s | central |
+| 5 | Double ML | [05](../notebooks/05_double_ml.ipynb) | 30 min | 25.3 s | central |
+| 6 | Refutación y sensibilidad | [06](../notebooks/06_refutacion_y_sensibilidad.ipynb) | 25 min | 52.5 s | central |
+| 7 | Regresión discontinua | [07](../notebooks/07_regresion_discontinua.ipynb) | 25 min | 5.3 s | si hay tiempo |
+| 8 | Diferencias en diferencias | [08](../notebooks/08_diferencias_en_diferencias.ipynb) | 30 min | 3.6 s | si hay tiempo |
+| 9 | Cierre con el [mapa de decisión](mapa-de-decision.md) | | 10 min | | central |
+
+Los ocho notebooks juntos, `uv run pytest -m slow`, tardaron 102 s. Los notebooks 05 y 06 son los únicos que hacen esperar, y casi todo el tiempo se va en una celda de cada uno. Según los tiempos por celda que guardó la última ejecución de cada notebook, el barrido de semillas de "La brecha que queda" tardó 14.8 s en el 05 y 31.8 s en el 06, y el gráfico de contornos del 06 tardó 8.7 s. Lanza esas celdas y sigue hablando de la anterior mientras corren.
+
+En un entorno recién creado los tiempos suben. En la misma Mac, con un `.venv` nuevo, la suite tardó 162 s. El notebook 01 pasó de 3.8 a 11.9 s y el 03 de 2.9 a 9.7 s. Ese es el caso del CI, y por eso el job `notebooks` tiene un límite de 6 min, el doble de 162 s redondeado hacia arriba. En la misma situación, `doctor` tardó 60 s, 51.2 s de ellos en importar DoWhy. La segunda vez tardó 2.2 s, con DoWhy en 1.5 s. Las pruebas rápidas, `uv run pytest`, tardaron 11 s.
 
 ## Antes de clase
 
-Pendiente.
+- [ ] Fusiona el trabajo en `main` de `AHuaman/demo-causal-models`. "Use this template" copia solo la rama por defecto.
+- [ ] Haz público el repositorio (**Settings**, **General**, **Danger Zone**, **Change visibility**) o da acceso de lectura a los estudiantes. Hoy es privado, y una plantilla privada solo la ve quien tiene acceso.
+- [ ] Marca `AHuaman/demo-causal-models` como repositorio plantilla (**Settings**, **General**, casilla **Template repository**). Sin esto los estudiantes no ven el botón **Use this template**.
+- [ ] Envía el enlace del repositorio con el inicio rápido del README unos días antes. Los estudiantes ya tienen uv de las partes anteriores.
+- [ ] Pide a cada estudiante que, en la raíz de su repositorio, ejecute `uv sync` y después `uv run python -m causal_credit.doctor`, y que te mande la salida. Ninguna línea debe tener `✗`. `doctor` revisa la versión de Python y que cada librería importe.
+- [ ] Insiste en que corran `doctor` antes de clase y no en clase. La primera vez que un entorno importa DoWhy, la importación es lenta. `doctor` hace esa importación y muestra cuánto tardó en la línea de `dowhy`. En la Mac del instructor, con un `.venv` nuevo, tardó 51.2 s, y la segunda vez 1.5 s. Esa primera vez DoWhy también imprime varios `SyntaxWarning` sobre sus propios archivos. No son errores y no aparecieron en la segunda ejecución. Avísales para que no se asusten.
+- [ ] En tu propia máquina, ejecuta `uv run pytest -m slow` el día anterior. Si pasa, los ocho notebooks corren de punta a punta con las versiones de `uv.lock`.
+- [ ] Revisa que la corrida de CI más reciente de `main` esté en verde, incluido el job `notebooks`. Si ese job se corta por el límite de 6 min, el runner fue más lento que la Mac. Sube `timeout-minutes` en `.github/workflows/ci.yml`.
 
 ## Qué recortar
 
-Pendiente.
+Si vas tarde, recorta primero el bloque 8 y después el bloque 7. El cierre con el mapa de decisión va siempre, aunque tengas que dejar un bloque a medias, porque es lo que los estudiantes se llevan para elegir un método en su trabajo. Los notebooks 07 y 08 están guardados con sus salidas, así que los estudiantes pueden leerlos después por su cuenta. Las respuestas de sus ejercicios están en esta guía.
+
+Dentro de los bloques centrales, lo que menos se pierde al acortar es la variante manipulada del notebook 07 y, en el notebook 06, el gráfico de contornos. No recortes la sección "La brecha que queda" del notebook 06, que separa el *confounder* oculto del error de estimación.
 
 ## Planes B
 
-Pendiente.
+**El entorno de un estudiante falla en clase.** Los ocho notebooks están guardados con sus salidas. El estudiante abre el notebook en GitHub o en Jupyter sin ejecutarlo y sigue la clase leyendo las salidas. Después de clase, borra `.venv`, vuelve a correr `uv sync` y `doctor`, y te manda la salida.
+
+**DoWhy tarda en importar.** Pasa la primera vez que un entorno nuevo lo importa, 51 s en la Mac del instructor y más en una laptop lenta. Si un estudiante no corrió `doctor` antes de clase, que lo corra al empezar la sesión, mientras ves el bloque 1. El notebook 03 es el primero que importa DoWhy, así que para entonces ya estará listo.
+
+**Un notebook tarda más de lo esperado.** En una laptop lenta, los notebooks 05 y 06 tardan más que en la columna "Ejecución" de la agenda. Sigue con las salidas guardadas en pantalla mientras la celda corre. Los notebooks usan semilla fija. En la Mac del instructor, volver a ejecutar los ocho notebooks dio las mismas salidas de texto que las guardadas.
+
+**Jupyter no encuentra el kernel.** Todos los notebooks usan el kernel `python3` que instala `ipykernel` en `.venv`. Abre Jupyter con `uv run jupyter notebook`, desde la raíz del repositorio, para que use ese entorno.
+
+**Un número del estudiante no coincide con el del notebook.** Pregunta si cambió la semilla o editó una celda. Con la semilla del notebook y las versiones de `uv.lock`, los números se repitieron al volver a ejecutar los notebooks en la Mac del instructor. La excepción son los ejercicios del notebook 05 que dejan a DoubleML sortear sus *folds*, explicada en la respuesta del ejercicio 1 de ese notebook. En Windows no se comprobó. Si ahí cambia algún decimal, `uv run pytest -m slow` revisa que cada lección se siga cumpliendo.
 
 ## Respuestas de los ejercicios
 

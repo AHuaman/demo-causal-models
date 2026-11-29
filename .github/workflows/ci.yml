@@ -18,3 +18,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+
+  notebooks:
+    runs-on: ubuntu-latest
+    # Twice the measured slow suite: 162 s on a fresh .venv, rounded up to whole minutes.
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -m slow
