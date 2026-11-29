@@ -74,3 +74,38 @@ print(aipw(df, COVARIATES + ["account_active_12m"]))  # exercise 2
 **1. Cambiar la semilla a 0.** Con `SEED = 0` el ATE verdadero es +0.0207. El AIPW backdoor da +0.0086 (brecha 0.0120), el AIPW con el log del saldo da -0.0128 (brecha 0.0335) y el AIPW sobre cuentas activas da +0.0108 (brecha 0.0098). El conjunto backdoor deja de ser la estimación más cercana y la cartera activa queda un poco mejor. La trampa del mediador sigue lejos con las dos semillas. Esto no contradice el notebook, porque el criterio de la puerta trasera garantiza ausencia de sesgo solo si el DAG está completo, y el DAG del analista no tiene `job_stability`. El sesgo de ese *confounder* oculto es del mismo tamaño que el error de la cartera activa, así que con otra semilla el orden de las brechas puede cambiar. Si en el simulador agregas `job_stability` desde `result.truth` al conjunto de ajuste (solo el simulador puede hacer esto), el AIPW pasa a +0.0148 y la brecha baja a 0.0059. El resto es ruido de muestreo. Con la semilla 2026, el mismo control da +0.0209 frente a un ATE de +0.0206. La respuesta que buscamos es "falta un *confounder* en el DAG", y el bloque 6 la retoma. Una buena respuesta también nota que una semilla donde la trampa queda más cerca no la vuelve buena, porque el filtro cambia la población de la pregunta.
 
 **2. `account_active_12m` como covariable.** Es un collider, efecto común del aumento y del default, y además descendiente de los dos. El criterio la excluye como filtro y como covariable. Con la semilla 2026, `aipw(df, backdoor + ["account_active_12m"], ...)` da +0.0423, el doble del ATE verdadero (+0.0206). El sesgo va en sentido contrario al del filtro (+0.0131). Condicionar en un collider abre un camino falso, pero la dirección y el tamaño del sesgo dependen de los detalles, así que no se puede "corregir a ojo". Un alumno que esperaba un resultado cercano al del filtro tiene la intuición correcta sobre el rol y la equivocada sobre el número. Con la semilla 0 da +0.0333 (última línea del fragmento).
+
+### Notebook 04
+
+Los números de estas respuestas salen de los modelos logísticos del notebook (`fit_nuisances(..., learner="logistic")`, que da los mismos valores que las funciones escritas en las celdas) con `COVARIATES`. Como en el notebook, el recorte reutiliza los modelos ajustados con todos los clientes. Este fragmento los reproduce para cualquier semilla.
+
+```python
+import numpy as np
+
+from causal_credit.estimators import aipw_ate, fit_nuisances, ipw_ate
+from causal_credit.simulation import COVARIATES, simulate_limit_campaign
+
+T, Y = "limit_increase", "default_12m"
+r = simulate_limit_campaign(seed=2026)
+df = r.observed
+t, y = df[T].to_numpy(), df[Y].to_numpy()
+nu = fit_nuisances(df, T, Y, COVARIATES, learner="logistic")
+effect = (r.truth["p1"] - r.truth["p0"]).to_numpy()  # simulator only
+
+# Exercise 1: trimming bounds, with the nuisances fitted on all clients as in the notebook.
+for lo in (0.05, 0.1):
+    k = (nu.e >= lo) & (nu.e <= 1 - lo)
+    ipw_k = ipw_ate(y[k], t[k], nu.e[k])
+    aipw_k = aipw_ate(y[k], t[k], nu.e[k], nu.mu0[k], nu.mu1[k])
+    print(lo, (~k).sum(), t[~k].sum(), f"{ipw_k:+.4f} {aipw_k:+.4f} {effect[k].mean():+.4f}")
+
+# Exercise 2: both models wrong.
+m = np.full(len(y), y.mean())
+print(f"{aipw_ate(y, t, np.full(len(y), 0.3), m, m):+.4f}")  # constant propensity 0.3
+print(f"{y[t == 1].mean() - y[t == 0].mean():+.4f}")  # naive difference
+print(f"{aipw_ate(y, t, np.full(len(y), t.mean()), m, m):+.4f}")  # e = treated share
+```
+
+**1. Recortar a [0.1, 0.9].** Con la semilla 2026 salen 4,953 clientes (379 con aumento), frente a 1,790 con [0.05, 0.95]. IPW baja de +0.0122 a +0.0090 y AIPW de +0.0123 a +0.0072. El ATE verdadero de la población recortada también baja, de +0.0187 a +0.0157, porque los clientes que salen tienen en promedio un efecto mayor que los que quedan. El número describe ahora a los 25,047 clientes con *propensity* entre 0.1 y 0.9, no a la campaña. Para la campaña completa la referencia sigue siendo +0.0206. Las dos brechas a su propia referencia son -0.0067 (IPW) y -0.0085 (AIPW), mayores que con [0.05, 0.95] (-0.0065 y -0.0064). En esta semilla, recortar más no acercó las estimaciones a su referencia. Con la semilla 0, [0.1, 0.9] saca 5,057 clientes, IPW da +0.0075, AIPW +0.0077 y el ATE recortado es +0.0157, con brechas de -0.0082 y -0.0080. Con [0.05, 0.95] la semilla 0 da IPW +0.0043 y AIPW +0.0052 frente a +0.0188, brechas de -0.0145 y -0.0136, así que ahí recortar más sí acerca las estimaciones a su referencia. El punto para la clase es que el recorte elige la población, y que la comparación justa es siempre con el ATE de los clientes que quedan.
+
+**2. Los dos modelos malos.** Con el *propensity* fijo en 0.3 y el modelo del resultado que predice solo la media, AIPW da -0.0804 con la semilla 2026, casi la diferencia ingenua (-0.0782). Ninguno de los dos modelos mira las covariables, así que nada ajusta la confusión. Con un *propensity* constante, la corrección de AIPW es una diferencia de medias entre tratados y no tratados con pesos fijos. Si el *propensity* constante es la proporción de tratados (0.3151), AIPW da exactamente la diferencia ingenua, -0.0782 (última línea del fragmento). Con 0.3 la escala de cada grupo cambia un poco y queda en -0.0804. Con la semilla 0 da -0.0836 frente a una ingenua de -0.0816. La respuesta que buscamos es "doblemente robusto quiere decir que basta uno, no que funciona con ninguno".
