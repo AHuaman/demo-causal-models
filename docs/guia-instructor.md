@@ -40,3 +40,37 @@ Pendiente.
 - **Contraste.** La diferencia en la tasa de toma entre los dos grupos.
 
 El componente más difícil de emular con datos históricos es la asignación. Las tasas que vio cada cliente las fijó el banco según su riesgo, su segmento o el momento del mercado, y esos factores también mueven la demanda. Además, si la tasa nueva nunca se cotizó, no hay clientes comparables que la hayan visto, que es un problema de *overlap*. Una buena respuesta nombra la asignación y al menos una de estas dos razones.
+
+### Notebook 03
+
+Los números de estas respuestas salen de AIPW con modelos logísticos (`fit_nuisances(..., learner="logistic")` y `aipw_estimate`), con `COVARIATES` como conjunto backdoor, igual que en el notebook. Este fragmento los reproduce para cualquier semilla.
+
+```python
+import numpy as np
+
+from causal_credit.estimators import aipw_estimate, fit_nuisances
+from causal_credit.simulation import COVARIATES, simulate_limit_campaign
+
+T, Y = "limit_increase", "default_12m"
+
+
+def aipw(data, covariates):
+    nuis = fit_nuisances(data, T, Y, covariates, learner="logistic")
+    return aipw_estimate(data[Y].to_numpy(), data[T].to_numpy(), nuis, "").value
+
+
+r = simulate_limit_campaign(seed=0)
+df = r.observed.assign(log_balance_6m=np.log(r.observed["balance_6m_pen"]))
+active = df["account_active_12m"] == 1
+print(r.params["true_ate"])
+print(aipw(df, COVARIATES))  # backdoor
+print(aipw(df, COVARIATES + ["log_balance_6m"]))  # mediator trap
+print(aipw(df[active], COVARIATES))  # active accounts only
+# Simulator only: add the hidden confounder from truth to the adjustment set.
+print(aipw(df.assign(job_stability=r.truth["job_stability"]), COVARIATES + ["job_stability"]))
+print(aipw(df, COVARIATES + ["account_active_12m"]))  # exercise 2
+```
+
+**1. Cambiar la semilla a 0.** Con `SEED = 0` el ATE verdadero es +0.0207. El AIPW backdoor da +0.0086 (brecha 0.0120), el AIPW con el log del saldo da -0.0128 (brecha 0.0335) y el AIPW sobre cuentas activas da +0.0108 (brecha 0.0098). El conjunto backdoor deja de ser la estimación más cercana y la cartera activa queda un poco mejor. La trampa del mediador sigue lejos con las dos semillas. Esto no contradice el notebook, porque el criterio de la puerta trasera garantiza ausencia de sesgo solo si el DAG está completo, y el DAG del analista no tiene `job_stability`. El sesgo de ese *confounder* oculto es del mismo tamaño que el error de la cartera activa, así que con otra semilla el orden de las brechas puede cambiar. Si en el simulador agregas `job_stability` desde `result.truth` al conjunto de ajuste (solo el simulador puede hacer esto), el AIPW pasa a +0.0148 y la brecha baja a 0.0059. El resto es ruido de muestreo. Con la semilla 2026, el mismo control da +0.0209 frente a un ATE de +0.0206. La respuesta que buscamos es "falta un *confounder* en el DAG", y el bloque 6 la retoma. Una buena respuesta también nota que una semilla donde la trampa queda más cerca no la vuelve buena, porque el filtro cambia la población de la pregunta.
+
+**2. `account_active_12m` como covariable.** Es un collider, efecto común del aumento y del default, y además descendiente de los dos. El criterio la excluye como filtro y como covariable. Con la semilla 2026, `aipw(df, backdoor + ["account_active_12m"], ...)` da +0.0423, el doble del ATE verdadero (+0.0206). El sesgo va en sentido contrario al del filtro (+0.0131). Condicionar en un collider abre un camino falso, pero la dirección y el tamaño del sesgo dependen de los detalles, así que no se puede "corregir a ojo". Un alumno que esperaba un resultado cercano al del filtro tiene la intuición correcta sobre el rol y la equivocada sobre el número. Con la semilla 0 da +0.0333 (última línea del fragmento).
