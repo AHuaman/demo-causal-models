@@ -176,3 +176,83 @@ for extra in ({}, {"min_child_samples": 5}, {"num_leaves": 63}):
 **1. DoubleML con sus propios *folds*.** Con la semilla 2026 y `np.random.seed(0)`, `DoubleMLIRM` da +0.0123 (IC de +0.0015 a +0.0230), frente a +0.0125 (IC de +0.0020 a +0.0230) con los *folds* del notebook. Sin fijar `np.random.seed` el número cambia en cada ejecución. En dos pruebas sin semilla dio +0.0135 y +0.0106, siempre dentro del intervalo del notebook. Con `n_rep=5`, DoubleML repite el sorteo cinco veces y reporta la mediana de las cinco estimaciones, +0.0127 (IC de +0.0019 a +0.0235). Con la semilla 0 los números son +0.0089 con un sorteo y +0.0085 con cinco. La respuesta que buscamos es que el sorteo de los *folds* es una fuente de variación más, chica frente al ancho del intervalo en esta campaña, y que `n_rep` la reduce. Si un alumno pregunta por qué la mediana, la respuesta es que un sorteo raro la mueve poco.
 
 **2. Volver flexible la versión 3.** Con la semilla 2026, la versión 3 da +0.0125 (IC de +0.0020 a +0.0230), ESS 16,820 y ningún cliente en el recorte. Con `min_child_samples=5` da +0.0118 (IC de +0.0012 a +0.0225), ESS 16,896 y ningún cliente en el recorte. Casi no cambia. Con `num_leaves=63` da +0.0147 (IC de +0.0013 a +0.0281), el 0.05% de los clientes en el recorte y el ESS baja a 12,897, así que el intervalo se ensancha. Ninguno de los dos cambios por separado repite la versión 2 (+0.0647, 4.45% en el recorte, ESS 4,825). La versión 2 cambia varias cosas a la vez, árboles grandes, hojas chicas, más árboles y la tasa de aprendizaje por defecto de LightGBM. El ejercicio prueba solo dos por separado y ninguna basta, así que una buena respuesta sugiere probar combinaciones antes de culpar a un solo hiperparámetro. Con la semilla 0 el patrón se repite. La versión 3 da +0.0084 (ESS 16,070), `min_child_samples=5` da +0.0079 (ESS 16,329) y `num_leaves=63` da +0.0095 (ESS 12,400, con el 0.21% en el recorte). La respuesta que buscamos es que la calidad del modelo auxiliar se mide con el *overlap* que deja y el ESS, no con un solo hiperparámetro.
+
+### Notebook 06
+
+Los números salen de este fragmento. Usa los mismos modelos, el mismo recorte y los mismos *folds* que el notebook. El ejercicio 1 ajusta 20 modelos y tarda unos 30 segundos.
+
+```python
+import numpy as np
+from doubleml import DoubleMLData, DoubleMLIRM
+from lightgbm import LGBMClassifier
+from scipy.optimize import brentq
+from sklearn.model_selection import StratifiedKFold
+
+from causal_credit.estimators import FLEXIBLE_LGBM_PARAMS, REGULARIZED_LGBM_PARAMS, design_matrix
+from causal_credit.simulation import COVARIATES, simulate_limit_campaign
+
+T, Y = "limit_increase", "default_12m"
+params = {**FLEXIBLE_LGBM_PARAMS, **REGULARIZED_LGBM_PARAMS}
+
+
+def fit_irm(features, t, y):
+    data = DoubleMLData(
+        features.assign(**{Y: y, T: t}), y_col=Y, d_cols=T, x_cols=list(features.columns)
+    )
+    irm = DoubleMLIRM(
+        data,
+        ml_g=LGBMClassifier(**params, random_state=0),
+        ml_m=LGBMClassifier(**params, random_state=0),
+        n_folds=5,
+        trimming_threshold=0.01,
+        draw_sample_splitting=False,
+    )
+    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=0).split(features, t)
+    irm.set_sample_splitting(list(folds))
+    irm.fit()
+    return irm
+
+
+# Exercise 1: the oracle in campaigns 0 to 9 (simulator only).
+gaps = []
+for seed in range(10):
+    r = simulate_limit_campaign(seed=seed)
+    x = design_matrix(r.observed, COVARIATES)
+    t, y = r.observed[T].to_numpy(), r.observed[Y].to_numpy()
+    job = r.truth["job_stability"].to_numpy()
+    observed = fit_irm(x, t, y).coef[0] - r.params["true_ate"]
+    oracle = fit_irm(x.assign(job_stability=job), t, y).coef[0] - r.params["true_ate"]
+    gaps.append((observed, oracle))
+    print(seed, f"{observed:+.4f}", f"{oracle:+.4f}")
+g = np.array(gaps)
+print(f"{g[:, 0].mean():+.4f} {g[:, 1].mean():+.4f} {1 - g[:, 1].mean() / g[:, 0].mean():.2f}")
+
+# Exercise 2: other benchmarks, seed 2026.
+r = simulate_limit_campaign(seed=2026)
+x = design_matrix(r.observed, COVARIATES)
+irm = fit_irm(x, r.observed[T].to_numpy(), r.observed[Y].to_numpy())
+
+
+def point_lower(cf_y, cf_d, rho):
+    irm.sensitivity_analysis(cf_y=cf_y, cf_d=cf_d, rho=rho)
+    return irm.sensitivity_params["theta"]["lower"][0]
+
+
+def lower_at_multiple(k, cf_y, cf_d, rho):
+    return point_lower(k * cf_y, k * cf_d, rho)
+
+
+for col in ["monthly_income_pen", "bureau_score", "utilization_pre"]:
+    b = irm.sensitivity_benchmark(benchmarking_set=[col]).iloc[0]
+    print(col, b.round(4).to_dict(), f"{point_lower(b.cf_y, b.cf_d, b.rho):+.4f}")
+    if b.cf_y > 0:  # with cf_y = 0 the bias bound is zero for every multiple
+        for rho in (b.rho, 1.0):
+            k = brentq(lower_at_multiple, 0, 0.99 / b.cf_d, args=(b.cf_y, b.cf_d, rho))
+            print(f"  rho {rho:+.3f}: k = {k:.2f}")
+```
+
+**1. El oráculo en otras campañas.** Con las semillas 0 a 9, el `DoubleMLIRM` observado queda en promedio 1.26 pp por debajo de la verdad, y el oráculo 0.56 pp por debajo. En promedio, `job_stability` cierra el 56% de la brecha. El oráculo queda por debajo de la verdad en 9 de las 10 campañas. La excepción es la semilla 5, donde se pasa 0.90 pp por arriba. Con la semilla 2026 del notebook cierra 0.33 de 0.81 pp, alrededor del 40%. La respuesta que buscamos es que el *confounder* oculto explica una parte grande de la brecha de los bloques 4 y 5, pero no toda. El resto no es confusión omitida, porque en el simulador `job_stability` es la única variable oculta (`TRUE_DAG_EDGES` solo le agrega esa al grafo del analista) y el oráculo la incluye. El repositorio no diagnostica de dónde sale el resto. Si un alumno pregunta, conviene volver al último punto de "Cuándo se rompe". La sensibilidad cubre un solo tipo de error.
+
+**2. Otros *benchmarks*.** Con la semilla 2026, el ingreso da $c_Y = 0.0117$, $c_D = 0.0291$ y $\rho = -0.454$, y hacen falta 1.73 veces su fuerza para llevar la cota inferior a cero (0.80 con $\rho = 1$), como en el notebook. `bureau_score` es mucho más fuerte, con $c_Y = 0.0373$, $c_D = 0.1797$ y $\rho = -0.438$. Sin el score, la estimación baja 2.78 pp. Un *confounder* tan fuerte como el score, con su $\rho$, deja la cota inferior en -2.08 pp. Bastan 0.40 veces su fuerza para llegar a cero, y 0.18 veces con $\rho = 1$. La frase pasa a ser "un *confounder* con 0.4 veces la fuerza del score bastaría para llevar el efecto a cero". `utilization_pre` da $c_Y = 0$, $c_D = 0.0137$ y $\rho = 1$, con un `delta_theta` de +0.08 pp. DoubleML recorta $c_Y$ a [0, 1], y el 0 dice que con esta semilla y estos modelos quitar la utilización no empeora el modelo del resultado. El $\rho = 1$ es el valor que DoubleML pone cuando no lo puede calcular. Con $c_Y = 0$ la cota del sesgo es cero, así que ningún múltiplo de la utilización lleva la cota a cero. La respuesta que buscamos es que la conclusión depende de contra qué variable compares. Frente al ingreso la estimación resiste, y frente al score no. En un comité conviene mostrar dos o tres *benchmarks*, incluido el más fuerte, y discutir con el negocio si lo que falta se parece más al ingreso o al score. En el notebook, la conclusión frente al ingreso coincidió con la que da la fuerza verdadera de `job_stability`, pero eso solo se puede comprobar en el simulador.
+
+Dos detalles de DoWhy 0.14 que pueden aparecer si un alumno modifica la celda de los refutadores. Con `random_state` entero, el refutador de subconjunto usa la misma semilla en cada simulación, saca 20 veces el mismo subconjunto y reporta un valor p de 0. Por eso el notebook le pasa un `np.random.RandomState(0)`. Además, con el estimador `backdoor.propensity_score_weighting` el refutador placebo da un efecto lejos de cero aunque el tratamiento sea aleatorio. En las pruebas de las librerías que se hicieron al armar el repositorio, con un ejemplo de juguete de efecto verdadero 2, el placebo dio cerca de -2.4. Por eso el notebook usa `backdoor.linear_regression`.
