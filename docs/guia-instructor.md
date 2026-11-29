@@ -262,3 +262,55 @@ for col in ["monthly_income_pen", "bureau_score", "utilization_pre"]:
 **2. Otros *benchmarks*.** Con la semilla 2026, el ingreso da $c_Y = 0.0117$, $c_D = 0.0291$ y $\rho = -0.454$, y hacen falta 1.73 veces su fuerza para llevar la cota inferior puntual a cero (0.80 con $\rho = 1$), como en el notebook. `bureau_score` es mucho más fuerte, con $c_Y = 0.0373$, $c_D = 0.1797$ y $\rho = -0.438$. Sin el score, la estimación baja 2.78 pp. Un *confounder* tan fuerte como el score, con su $\rho$, deja la cota inferior puntual en -2.08 pp. Bastan 0.40 veces su fuerza para llegar a cero, y 0.18 veces con $\rho = 1$. La frase pasa a ser "un *confounder* con 0.4 veces la fuerza del score bastaría para llevar el efecto a cero". `utilization_pre` da $c_Y = 0$, $c_D = 0.0137$ y $\rho = 1$, con un `delta_theta` de +0.08 pp. DoubleML recorta $c_Y$ a [0, 1], y el 0 dice que con esta semilla y estos modelos quitar la utilización no empeora el modelo del resultado. El $\rho = 1$ es el valor que DoubleML pone cuando no lo puede calcular. Con $c_Y = 0$ la cota del sesgo es cero, así que ningún múltiplo de la utilización lleva la cota a cero. La respuesta que buscamos es que la conclusión depende de contra qué variable compares. Frente al ingreso la estimación resiste, y frente al score no. En un comité conviene mostrar dos o tres *benchmarks*, incluido el más fuerte, y discutir con el negocio si lo que falta se parece más al ingreso o al score. En el notebook, la conclusión frente al ingreso coincidió con la que da la fuerza verdadera de `job_stability`, pero eso solo se puede comprobar en el simulador.
 
 Dos detalles de DoWhy 0.14 que pueden aparecer si un alumno modifica la celda de los refutadores. Con `random_state` entero, el refutador de subconjunto usa la misma semilla en cada simulación, saca 20 veces el mismo subconjunto y reporta un valor p de 0. Por eso el notebook le pasa un `np.random.RandomState(0)`. Además, con el estimador `backdoor.propensity_score_weighting` el refutador placebo da un efecto lejos de cero aunque el tratamiento sea aleatorio. En las pruebas de las librerías que se hicieron al armar el repositorio, con un ejemplo de juguete de efecto verdadero 2, el placebo dio cerca de -2.4. Por eso el notebook usa `backdoor.linear_regression`.
+
+### Notebook 07
+
+Los números salen de este fragmento con la semilla 2027, la del notebook. Tarda unos segundos.
+
+```python
+import contextlib
+import io
+
+import numpy as np
+from rdrobust import rdrobust
+
+from causal_credit.simulation import simulate_automated_rule
+
+CUTOFF = 650.0
+
+
+def rd(outcome, score, c=CUTOFF):
+    with contextlib.redirect_stdout(io.StringIO()):  # hide the mass-points message
+        res = rdrobust(outcome, score, c=c, masspoints="adjust")
+    low, high = res.ci.loc["Robust", ["CI Lower", "CI Upper"]]
+    return res.coef.loc["Conventional", "Coeff"], low, high, res.pv.loc["Robust", "P>|z|"]
+
+
+# Exercise 1: pre-treatment covariates as placebo outcomes, seed 2027.
+for manipulation in (False, True):
+    obs = simulate_automated_rule(seed=2027, manipulation=manipulation).observed
+    for col in ["utilization_pre", "monthly_income_pen"]:
+        est, low, high, p = rd(obs[col].to_numpy(), obs["bureau_score"].to_numpy())
+        print(f"manipulation={manipulation} {col}: {est:+.4f} [{low:+.4f}, {high:+.4f}] p={p:.3f}")
+
+# Exercise 2: what the cutoff at 650 says about clients near 600 (simulator only).
+r = simulate_automated_rule(seed=2027)
+eff = r.truth.p1 - r.truth.p0
+score = r.truth.true_score
+new_treated = (score >= 600) & (score < 650)
+print(f"true effect at 650: {r.params['true_effect_at_cutoff']:+.4f}")
+print(f"true effect near 600 (|score - 600| <= 2): {eff[(score - 600).abs() <= 2].mean():+.4f}")
+print(f"true effect for new treated (600 <= score < 650): {eff[new_treated].mean():+.4f}")
+obs = r.observed
+est, low, high, p = rd(obs.default_12m.to_numpy(), obs.bureau_score.to_numpy(), c=600.0)
+print(f"placebo cutoff at 600 in the 650 data: {est:+.4f} [{low:+.4f}, {high:+.4f}]")
+r600 = simulate_automated_rule(seed=2027, cutoff=600.0)
+obs = r600.observed
+est, low, high, p = rd(obs.default_12m.to_numpy(), obs.bureau_score.to_numpy(), c=600.0)
+truth_600 = r600.params["true_effect_at_cutoff"]
+print(f"rule at 600: {est:+.4f} [{low:+.4f}, {high:+.4f}], truth {truth_600:+.4f}")
+```
+
+**1. Covariables en el corte.** Si la continuidad vale, una covariable medida antes de la regla no salta en 650. En los datos limpios, `utilization_pre` da +0.0068, con un intervalo robusto de -0.0052 a +0.0183, y `monthly_income_pen` da -12.0 soles, con un intervalo de -104.3 a +93.1. Ninguna salta. En los datos manipulados tampoco saltan. Dan +0.0099 (de -0.0024 a +0.0220) y -22.8 soles (de -116.0 a +66.4). La respuesta que buscamos tiene dos partes. Esto es lo que esperas en los datos limpios. En los manipulados, muchos alumnos esperan un salto, y no aparece. Los clientes movidos tienen un score real de 642 a 649, así que sus covariables se parecen a las de los clientes del corte. La revisión de covariables solo detecta una manipulación que mueve clientes distintos de los del corte. La prueba de densidad la detectó porque cuenta clientes, no compara sus características. Por eso conviene correr las dos revisiones.
+
+**2. Bajar el corte a 600.** La estimación del notebook no responde la pregunta, porque habla de los clientes con score 650. Con la semilla 2027, el efecto verdadero en 650 es +1.11 pp. Cerca de 600 (score real a 2 puntos o menos) es +2.29 pp, y el promedio entre los clientes de 600 a 649, los que pasarían a recibir el aumento, es +1.67 pp. Usar +1.37 pp para decidir subestimaría el daño. Tampoco sirve correr `rdrobust` en 600 con los datos de la regla actual. En 600 no cambia el tratamiento, así que da un salto que no se distingue de cero (-0.98 pp, de -3.10 a +1.01 pp). Es una prueba placebo útil, no una respuesta. Las respuestas posibles son tres. La primera es probar la regla nueva y estimar el efecto en 600 con los datos que produzca. Con la regla en 600, `rdrobust` da +1.71 pp (de -0.45 a +3.65 pp) frente a una verdad de +2.29 pp. La segunda es sortear el aumento entre una parte de los clientes de 600 a 649 durante un tiempo. La tercera es volver a los métodos de los bloques 4 a 6, con sus supuestos. Si un alumno propone extrapolar la recta de la derecha hasta 600, recuérdale que esa recta describe el default con aumento de clientes con score sobre 650, y que nada en los datos dice cómo se comporta más abajo.
