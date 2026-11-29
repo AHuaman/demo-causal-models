@@ -314,3 +314,72 @@ print(f"rule at 600: {est:+.4f} [{low:+.4f}, {high:+.4f}], truth {truth_600:+.4f
 **1. Covariables en el corte.** Si la continuidad vale, una covariable medida antes de la regla no salta en 650. En los datos limpios, `utilization_pre` da +0.0068, con un intervalo robusto de -0.0052 a +0.0183, y `monthly_income_pen` da -12.0 soles, con un intervalo de -104.3 a +93.1. Ninguna salta. En los datos manipulados tampoco saltan. Dan +0.0099 (de -0.0024 a +0.0220) y -22.8 soles (de -116.0 a +66.4). La respuesta que buscamos tiene dos partes. Esto es lo que esperas en los datos limpios. En los manipulados, muchos alumnos esperan un salto, y no aparece. Los clientes movidos tienen un score real de 642 a 649, así que sus covariables se parecen a las de los clientes del corte. La revisión de covariables solo detecta una manipulación que mueve clientes distintos de los del corte. La prueba de densidad la detectó porque cuenta clientes, no compara sus características. Por eso conviene correr las dos revisiones.
 
 **2. Bajar el corte a 600.** La estimación del notebook no responde la pregunta, porque habla de los clientes con score 650. Con la semilla 2027, el efecto verdadero en 650 es +1.11 pp. Cerca de 600 (score real a 2 puntos o menos) es +2.29 pp, y el promedio entre los clientes de 600 a 649, los que pasarían a recibir el aumento, es +1.67 pp. Usar +1.37 pp para decidir subestimaría el daño. Tampoco sirve correr `rdrobust` en 600 con los datos de la regla actual. En 600 no cambia el tratamiento, así que da un salto que no se distingue de cero (-0.98 pp, de -3.10 a +1.01 pp). Es una prueba placebo útil, no una respuesta. Las respuestas posibles son tres. La primera es probar la regla nueva y estimar el efecto en 600 con los datos que produzca. Con la regla en 600, `rdrobust` da +1.71 pp (de -0.45 a +3.65 pp) frente a una verdad de +2.29 pp. La segunda es sortear el aumento entre una parte de los clientes de 600 a 649 durante un tiempo. La tercera es volver a los métodos de los bloques 4 a 6, con sus supuestos. Si un alumno propone extrapolar la recta de la derecha hasta 600, recuérdale que esa recta describe el default con aumento de clientes con score sobre 650, y que nada en los datos dice cómo se comporta más abajo.
+
+### Notebook 08
+
+Los números salen de este fragmento con la semilla 2028, la del notebook. Tarda unos segundos.
+
+```python
+import warnings
+from unittest.mock import patch
+
+import moderndid as md
+import pyfixest as pf
+
+from causal_credit.simulation import rollout, simulate_digital_rollout
+
+warnings.filterwarnings("ignore", message="The inplace keyword")  # pyfixest on pandas 3.1
+warnings.filterwarnings("ignore", message="Not returning pre-test Wald statistic")
+
+
+def fit(r):
+    o = r.observed
+    twfe = pf.feols("arrears_rate ~ treated | agency_id + month", data=o).coef()["treated"]
+    cs = md.att_gt(
+        o,
+        yname="arrears_rate",
+        tname="month",
+        idname="agency_id",
+        gname="first_treated",
+        control_group="nevertreated",
+        cband=False,
+    )
+    return twfe, cs
+
+
+# Exercise 1: ATT by wave, seed 2028.
+r = simulate_digital_rollout(seed=2028)
+twfe, cs = fit(r)
+grp = md.aggte(cs, type="group")
+panel = r.observed.merge(r.truth, on=["agency_id", "month"])
+truth_g = panel[panel.treated == 1].groupby("first_treated").true_effect.agg(["mean", "size"])
+for g, att, se in zip(grp.event_times, grp.att_by_event, grp.se_by_event, strict=True):
+    print(
+        f"wave {int(g)}: CS {att:+.3f} (se {se:.3f})  truth {truth_g.loc[int(g), 'mean']:+.3f}"
+        f"  treated agency-months {truth_g.loc[int(g), 'size']}"
+    )
+print(
+    f"group overall: {grp.overall_att:+.3f}; simple: {md.aggte(cs, type='simple').overall_att:+.3f}"
+    f"; truth: {r.params['true_overall_att']:+.3f}"
+)
+
+# Exercise 2: TWFE under three effect patterns, seed 2028.
+regions = ["Lima", "Norte", "Sur", "Centro"]
+cases = {
+    "constant -1 pp": ({w: 1.0 for w in regions}, {w: 0.0 for w in regions}),
+    "same growth": ({w: 0.4 for w in regions}, {w: 0.4 for w in regions}),
+    "constant by wave": ({}, {w: 0.0 for w in regions}),
+}
+for name, (base, slope) in cases.items():
+    with patch.dict(rollout.EFFECT_BASE, base), patch.dict(rollout.EFFECT_SLOPE, slope):
+        rc = simulate_digital_rollout(seed=2028)
+    twfe_c, cs_c = fit(rc)
+    print(
+        f"{name}: truth {rc.params['true_overall_att']:+.3f}  TWFE {twfe_c:+.3f}  "
+        f"CS {md.aggte(cs_c, type='simple').overall_att:+.3f}"
+    )
+```
+
+**1. El ATT de cada ola.** Callaway y Sant'Anna da -3.937 pp para Lima (verdad -3.900), -0.913 pp para Norte y Sur (verdad -0.967) y -0.427 pp para Centro (verdad -0.375). Lima es la ola que más gana. La segunda pregunta es la importante. El ATT de Lima promedia 24 meses con la app, del 13 al 36, y el de Centro solo 12, del 25 al 36. Como el efecto crece con el tiempo, comparar los ATT por ola mezcla "qué ola" con "cuánto tiempo lleva". Para separar las dos cosas hay que comparar a igual tiempo desde la adopción. La tabla de efectos verdaderos del notebook lo hace. En el mes 11 desde la adopción, Lima está en -4.8 pp, Norte y Sur en -1.3 pp y Centro en -0.65 pp, así que en este simulador Lima gana más también a igual exposición. En tu trabajo eso se ve con el estudio de eventos por ola, no con el ATT por ola. Un buen alumno nota además que el promedio por olas que reporta `aggte(type="group")`, -2.335 pp, no es el ATT simple, -2.641 pp. El primero pesa cada ola por sus agencias y el segundo cada agencia-mes con la app. Lima tiene 1,296 de las 2,220 agencias-mes tratadas, así que pesa más en el simple. Son dos respuestas a dos preguntas distintas.
+
+**2. ¿TWFE falla siempre?** No. Con el mismo efecto constante de -1 pp en todas las olas, TWFE da -0.999 pp frente a una verdad de -1.000 pp. Con un efecto que crece igual en todas las olas (base y pendiente de 0.4, las de Lima), TWFE da -1.687 pp frente a -3.654 pp, y Callaway y Sant'Anna -3.661 pp. Con efectos constantes pero distintos por ola (las bases originales, sin crecimiento), TWFE da -0.262 pp frente a -0.309 pp, una brecha menor. La respuesta que buscamos es que lo que rompe a TWFE es que el efecto cambie con el tiempo desde la adopción. En ese caso las agencias ya tratadas que hacen de control cambian por el efecto, no por la tendencia, y la comparación resta parte del efecto, como en la comparación prohibida del notebook. La heterogeneidad entre olas con efectos constantes produce una distorsión menor, porque TWFE pondera las olas con pesos distintos a los del ATT (Goodman-Bacon 2021). Si el alumno predijo que TWFE falla por tener varias olas, el primer caso lo corrige.
