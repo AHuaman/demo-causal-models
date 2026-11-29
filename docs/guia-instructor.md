@@ -109,3 +109,70 @@ print(f"{aipw_ate(y, t, np.full(len(y), t.mean()), m, m):+.4f}")  # e = treated 
 **1. Recortar a [0.1, 0.9].** Con la semilla 2026 salen 4,953 clientes (379 con aumento), frente a 1,790 con [0.05, 0.95]. IPW baja de +0.0122 a +0.0090 y AIPW de +0.0123 a +0.0072. El ATE verdadero de la población recortada también baja, de +0.0187 a +0.0157, porque los clientes que salen tienen en promedio un efecto mayor que los que quedan. El número describe ahora a los 25,047 clientes con *propensity* entre 0.1 y 0.9, no a la campaña. Para la campaña completa la referencia sigue siendo +0.0206. Las dos brechas a su propia referencia son -0.0067 (IPW) y -0.0085 (AIPW), mayores que con [0.05, 0.95] (-0.0065 y -0.0064). En esta semilla, recortar más no acercó las estimaciones a su referencia. Con la semilla 0, [0.1, 0.9] saca 5,057 clientes, IPW da +0.0075, AIPW +0.0077 y el ATE recortado es +0.0157, con brechas de -0.0082 y -0.0080. Con [0.05, 0.95] la semilla 0 da IPW +0.0043 y AIPW +0.0052 frente a +0.0188, brechas de -0.0145 y -0.0136, así que ahí recortar más sí acerca las estimaciones a su referencia. El punto para la clase es que el recorte elige la población, y que la comparación justa es siempre con el ATE de los clientes que quedan.
 
 **2. Los dos modelos malos.** Con el *propensity* fijo en 0.3 y el modelo del resultado que predice solo la media, AIPW da -0.0804 con la semilla 2026, casi la diferencia ingenua (-0.0782). Ninguno de los dos modelos mira las covariables, así que nada ajusta la confusión. Con un *propensity* constante, la corrección de AIPW es una diferencia de medias entre tratados y no tratados con pesos fijos. Si el *propensity* constante es la proporción de tratados (0.3151), AIPW da exactamente la diferencia ingenua, -0.0782 (última línea del fragmento). Con 0.3 la escala de cada grupo cambia un poco y queda en -0.0804. Con la semilla 0 da -0.0836 frente a una ingenua de -0.0816. La respuesta que buscamos es "doblemente robusto quiere decir que basta uno, no que funciona con ninguno".
+
+### Notebook 05
+
+Los números salen de este fragmento con la semilla 2026, la del notebook. Usa los mismos hiperparámetros que la versión 3 y que `DoubleMLIRM` en el notebook. DoubleML sortea sus *folds* con el generador global de numpy, y los sortea al crear el objeto, así que el fragmento fija `np.random.seed(0)` antes de crear cada `DoubleMLIRM` para que el resultado se pueda repetir. Sin esa línea, el número del ejercicio 1 cambia en cada ejecución.
+
+```python
+import numpy as np
+from doubleml import DoubleMLData, DoubleMLIRM
+from lightgbm import LGBMClassifier
+
+from causal_credit.estimators import (
+    FLEXIBLE_LGBM_PARAMS,
+    REGULARIZED_LGBM_PARAMS,
+    aipw_estimate,
+    design_matrix,
+    effective_sample_size,
+    fit_nuisances,
+)
+from causal_credit.simulation import COVARIATES, simulate_limit_campaign
+
+T, Y = "limit_increase", "default_12m"
+r = simulate_limit_campaign(seed=2026)
+df = r.observed
+x = design_matrix(df, COVARIATES)
+t, y = df[T].to_numpy(), df[Y].to_numpy()
+params = {**FLEXIBLE_LGBM_PARAMS, **REGULARIZED_LGBM_PARAMS}
+data = DoubleMLData(x.assign(**{Y: y, T: t}), y_col=Y, d_cols=T, x_cols=list(x.columns))
+
+# Exercise 1: DoubleML draws its own folds.
+for n_rep in (1, 5):
+    np.random.seed(0)  # DoubleML draws the folds when the object is created
+    irm = DoubleMLIRM(
+        data,
+        ml_g=LGBMClassifier(**params, random_state=0),
+        ml_m=LGBMClassifier(**params, random_state=0),
+        n_folds=5,
+        trimming_threshold=0.01,
+        n_rep=n_rep,
+    )
+    irm.fit()
+    print(n_rep, f"{irm.coef[0]:+.4f}", irm.confint().round(4).to_numpy())
+
+# Exercise 2: loosen the regularized learner one hyperparameter at a time.
+for extra in ({}, {"min_child_samples": 5}, {"num_leaves": 63}):
+    nu = fit_nuisances(
+        df,
+        T,
+        Y,
+        COVARIATES,
+        learner="lightgbm",
+        cross_fit=True,
+        lgbm_params={**REGULARIZED_LGBM_PARAMS, **extra},
+    )
+    w = t / nu.e + (1 - t) / (1 - nu.e)
+    est = aipw_estimate(y, t, nu, "")
+    clipped = np.mean((nu.e <= 0.01) | (nu.e >= 0.99))
+    print(
+        extra,
+        f"{est.value:+.4f} [{est.ci_low:+.4f}, {est.ci_high:+.4f}]",
+        f"{clipped:.2%}",
+        f"{effective_sample_size(w):,.0f}",
+    )
+```
+
+**1. DoubleML con sus propios *folds*.** Con la semilla 2026 y `np.random.seed(0)`, `DoubleMLIRM` da +0.0123 (IC de +0.0015 a +0.0230), frente a +0.0125 (IC de +0.0020 a +0.0230) con los *folds* del notebook. Sin fijar `np.random.seed` el número cambia en cada ejecución. En dos pruebas sin semilla dio +0.0135 y +0.0106, siempre dentro del intervalo del notebook. Con `n_rep=5`, DoubleML repite el sorteo cinco veces y reporta la mediana de las cinco estimaciones, +0.0127 (IC de +0.0019 a +0.0235). Con la semilla 0 los números son +0.0089 con un sorteo y +0.0085 con cinco. La respuesta que buscamos es que el sorteo de los *folds* es una fuente de variación más, chica frente al ancho del intervalo en esta campaña, y que `n_rep` la reduce. Si un alumno pregunta por qué la mediana, la respuesta es que un sorteo raro la mueve poco.
+
+**2. Volver flexible la versión 3.** Con la semilla 2026, la versión 3 da +0.0125 (IC de +0.0020 a +0.0230), ESS 16,820 y ningún cliente en el recorte. Con `min_child_samples=5` da +0.0118 (IC de +0.0012 a +0.0225), ESS 16,896 y ningún cliente en el recorte. Casi no cambia. Con `num_leaves=63` da +0.0147 (IC de +0.0013 a +0.0281), el 0.05% de los clientes en el recorte y el ESS baja a 12,897, así que el intervalo se ensancha. Ninguno de los dos cambios por separado repite la versión 2 (+0.0647, 4.45% en el recorte, ESS 4,825). La versión 2 cambia varias cosas a la vez, árboles grandes, hojas chicas, más árboles y la tasa de aprendizaje por defecto de LightGBM. El ejercicio prueba solo dos por separado y ninguna basta, así que una buena respuesta sugiere probar combinaciones antes de culpar a un solo hiperparámetro. Con la semilla 0 el patrón se repite. La versión 3 da +0.0084 (ESS 16,070), `min_child_samples=5` da +0.0079 (ESS 16,329) y `num_leaves=63` da +0.0095 (ESS 12,400, con el 0.21% en el recorte). La respuesta que buscamos es que la calidad del modelo auxiliar se mide con el *overlap* que deja y el ESS, no con un solo hiperparámetro.
