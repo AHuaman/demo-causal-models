@@ -20,9 +20,11 @@ La parte central, los bloques 1 a 6 y el cierre, dura unas 3 h 10 min con la pau
 | 8 | Diferencias en diferencias | [08](../notebooks/08_diferencias_en_diferencias.ipynb) | 30 min | 3.6 s | si hay tiempo |
 | 9 | Cierre con el [mapa de decisión](mapa-de-decision.md) | | 10 min | | central |
 
+En el cierre, junto con el mapa de decisión, vuelve a mostrar el gráfico de estimaciones frente a la verdad del notebook 05. Hace de gráfico final de la sesión, porque los notebooks no acumulan resultados de un archivo a otro.
+
 Los ocho notebooks juntos, `uv run pytest -m slow`, tardaron 102 s. Los notebooks 05 y 06 son los únicos que hacen esperar, y casi todo el tiempo se va en una celda de cada uno. Según los tiempos por celda que guardó la última ejecución de cada notebook, el barrido de semillas de "La brecha que queda" tardó 14.8 s en el 05 y 31.8 s en el 06, y el gráfico de contornos del 06 tardó 8.7 s. Lanza esas celdas y sigue hablando de la anterior mientras corren.
 
-En un entorno recién creado los tiempos suben. En la misma Mac, con un `.venv` nuevo, la suite tardó 162 s. El notebook 01 pasó de 3.8 a 11.9 s y el 03 de 2.9 a 9.7 s. Ese es el caso del CI, y por eso el job `notebooks` tiene un límite de 6 min, el doble de 162 s redondeado hacia arriba. En la misma situación, `doctor` tardó 60 s, 51.2 s de ellos en importar DoWhy. La segunda vez tardó 2.2 s, con DoWhy en 1.5 s. Las pruebas rápidas, `uv run pytest`, tardaron 11 s.
+En un entorno recién creado los tiempos suben. En la misma Mac, con un `.venv` nuevo, la suite tardó 162 s. El notebook 01 pasó de 3.8 a 11.9 s y el 03 de 2.9 a 9.7 s. Ese es el caso del CI. El job `notebooks` tiene un límite de 15 min, con margen para un runner más lento que la Mac, la instalación del entorno y la primera importación de DoWhy. En la misma situación, `doctor` tardó 60 s, 51.2 s de ellos en importar DoWhy. La segunda vez tardó 2.2 s, con DoWhy en 1.5 s. Las pruebas rápidas, `uv run pytest`, tardaron 11 s.
 
 ## Antes de clase
 
@@ -33,13 +35,13 @@ En un entorno recién creado los tiempos suben. En la misma Mac, con un `.venv` 
 - [ ] Pide a cada estudiante que, en la raíz de su repositorio, ejecute `uv sync` y después `uv run python -m causal_credit.doctor`, y que te mande la salida. Ninguna línea debe tener `✗`. `doctor` revisa la versión de Python y que cada librería importe.
 - [ ] Insiste en que corran `doctor` antes de clase y no en clase. La primera vez que un entorno importa DoWhy, la importación es lenta. `doctor` hace esa importación y muestra cuánto tardó en la línea de `dowhy`. En la Mac del instructor, con un `.venv` nuevo, tardó 51.2 s, y la segunda vez 1.5 s. Esa primera vez DoWhy también imprime varios `SyntaxWarning` sobre sus propios archivos. No son errores y no aparecieron en la segunda ejecución. Avísales para que no se asusten.
 - [ ] En tu propia máquina, ejecuta `uv run pytest -m slow` el día anterior. Si pasa, los ocho notebooks corren de punta a punta con las versiones de `uv.lock`.
-- [ ] Revisa que la corrida de CI más reciente de `main` esté en verde, incluido el job `notebooks`. Si ese job se corta por el límite de 6 min, el runner fue más lento que la Mac. Sube `timeout-minutes` en `.github/workflows/ci.yml`.
+- [ ] Revisa que la corrida de CI más reciente de `main` esté en verde, incluido el job `notebooks`. Si ese job se corta por el límite de 15 min, el runner fue más lento que la Mac. Sube `timeout-minutes` en `.github/workflows/ci.yml`.
 
 ## Qué recortar
 
 Si vas tarde, recorta primero el bloque 8 y después el bloque 7. El cierre con el mapa de decisión va siempre, aunque tengas que dejar un bloque a medias, porque es lo que los estudiantes se llevan para elegir un método en su trabajo. Los notebooks 07 y 08 están guardados con sus salidas, así que los estudiantes pueden leerlos después por su cuenta. Las respuestas de sus ejercicios están en esta guía.
 
-Dentro de los bloques centrales, lo que menos se pierde al acortar es la variante manipulada del notebook 07 y, en el notebook 06, el gráfico de contornos. No recortes la sección "La brecha que queda" del notebook 06, que separa el *confounder* oculto del error de estimación.
+Dentro de los bloques centrales, lo que menos se pierde al acortar es el gráfico de contornos del notebook 06. Si das el bloque 7, que es de la segunda mitad, lo que menos se pierde es su variante manipulada. No recortes la sección "La brecha que queda" del notebook 06, que separa el *confounder* oculto del error de estimación.
 
 ## Planes B
 
@@ -108,7 +110,7 @@ print(aipw(df, COVARIATES + ["account_active_12m"]))  # exercise 2
 
 **1. Cambiar la semilla a 0.** Con `SEED = 0` el ATE verdadero es +0.0207. El AIPW backdoor da +0.0086 (brecha 0.0120), el AIPW con el log del saldo da -0.0128 (brecha 0.0335) y el AIPW sobre cuentas activas da +0.0108 (brecha 0.0098). El conjunto backdoor deja de ser la estimación más cercana y la cartera activa queda un poco mejor. La trampa del mediador sigue lejos con las dos semillas. Esto no contradice el notebook, porque el criterio de la puerta trasera garantiza ausencia de sesgo solo si el DAG está completo, y el DAG del analista no tiene `job_stability`. El sesgo de ese *confounder* oculto es del mismo tamaño que el error de la cartera activa, así que con otra semilla el orden de las brechas puede cambiar. Si en el simulador agregas `job_stability` desde `result.truth` al conjunto de ajuste (solo el simulador puede hacer esto), el AIPW pasa a +0.0148 y la brecha baja a 0.0059. El resto es ruido de muestreo. Con la semilla 2026, el mismo control da +0.0209 frente a un ATE de +0.0206. La respuesta que buscamos es "falta un *confounder* en el DAG", y el bloque 6 la retoma. Una buena respuesta también nota que una semilla donde la trampa queda más cerca no la vuelve buena, porque el filtro cambia la población de la pregunta.
 
-**2. `account_active_12m` como covariable.** Es un collider, efecto común del aumento y del default, y además descendiente de los dos. El criterio la excluye como filtro y como covariable. Con la semilla 2026, `aipw(df, backdoor + ["account_active_12m"], ...)` da +0.0423, el doble del ATE verdadero (+0.0206). El sesgo va en sentido contrario al del filtro (+0.0131). Condicionar en un collider abre un camino falso, pero la dirección y el tamaño del sesgo dependen de los detalles, así que no se puede "corregir a ojo". Un alumno que esperaba un resultado cercano al del filtro tiene la intuición correcta sobre el rol y la equivocada sobre el número. Con la semilla 0 da +0.0333 (última línea del fragmento).
+**2. `account_active_12m` como covariable.** Es un collider, efecto común del aumento y del default, y además descendiente de los dos. El criterio la excluye como filtro y como covariable. Con la semilla 2026, `aipw(df, backdoor + ["account_active_12m"], ...)` da +0.0423, el doble del ATE verdadero (+0.0206). El sesgo, +0.0217, va en sentido contrario al del filtro, que es de -0.0075. Condicionar en un collider abre un camino falso, pero la dirección y el tamaño del sesgo dependen de los detalles, así que no se puede "corregir a ojo". Un alumno que esperaba un resultado cercano al del filtro tiene la intuición correcta sobre el rol y la equivocada sobre el número. Con la semilla 0 da +0.0333 (última línea del fragmento).
 
 ### Notebook 04
 

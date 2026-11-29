@@ -22,6 +22,11 @@ Todas son gratuitas en línea. Están ordenadas por tema, y cada una dice para q
 - **Cattaneo, Idrobo y Titiunik, *A Practical Introduction to Regression Discontinuity Designs*.** Léelo para la elección del ancho de banda, los intervalos robustos y la prueba de densidad del bloque 7, escritos por los autores de `rdrobust` y `rddensity`. https://arxiv.org/abs/1911.09511
 - **Baker, Callaway, Cunningham, Goodman-Bacon y Sant'Anna (2025), "Difference-in-Differences Designs: A Practitioner's Guide".** Léelo para saber qué estimador usar con adopción escalonada y por qué TWFE falla en el bloque 8. https://arxiv.org/abs/2503.13323
 
+## El signo del efecto de subir el límite
+
+- **Pitso y Michael (2026), "Bayesian Causal Inference for Credit Default Risk", *Risks* 14(2), 38.** Léelo para ver un caso real donde el signo sale al revés que en el simulador. Con datos de 30,000 tarjetas de Taiwán, estiman que un límite más alto baja la probabilidad de default. https://doi.org/10.3390/risks14020038
+- **Miao, Zhao, Wang, Jiang, Jia, Fang y Yu (2020), "Intelligent Credit Limit Management in Consumer Loans Based on Causal Inference".** Léelo para ver cómo un equipo de Ant Financial estima el efecto heterogéneo de subir el límite sobre el saldo, con datos de pruebas diseñadas para eso. El saldo es el camino que en el simulador lleva a más mora. https://arxiv.org/abs/2007.05188
+
 ## Si sigues con uplift
 
 - **Yadlowsky, Fleming, Shah, Brunskill y Wager, "Evaluating Treatment Prioritization Rules via Rank-Weighted Average Treatment Effects".** Léelo para evaluar un modelo que decide a quién tratar, con la RATE y su relación con la curva de Qini. https://arxiv.org/abs/2111.07966
