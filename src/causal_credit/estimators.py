@@ -73,6 +73,8 @@ def _make_learner(learner: str, seed: int, lgbm_params: dict | None = None) -> C
     """Build a fresh classifier: standardized logistic or LightGBM (flexible by default)."""
     if learner == "logistic":
         return make_pipeline(StandardScaler(), LogisticRegression(C=1e4, max_iter=1000))
+    if learner != "lightgbm":
+        raise ValueError(f"learner must be 'logistic' or 'lightgbm', got {learner!r}")
     return LGBMClassifier(random_state=seed, **{**FLEXIBLE_LGBM_PARAMS, **(lgbm_params or {})})
 
 

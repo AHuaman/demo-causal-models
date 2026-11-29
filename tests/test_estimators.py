@@ -93,3 +93,8 @@ def test_weighting_balances_covariates(camp):
     after = smd(camp.observed, "limit_increase", COVARIATES, w).abs().max()
     assert before > 0.1 > after
     assert 0 < effective_sample_size(w) < len(w)
+
+
+def test_fit_nuisances_rejects_unknown_learner(camp):
+    with pytest.raises(ValueError, match="learner"):
+        fit_nuisances(camp.observed, "limit_increase", "default_12m", COVARIATES, learner="lgbm")
