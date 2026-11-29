@@ -179,23 +179,23 @@ for extra in ({}, {"min_child_samples": 5}, {"num_leaves": 63}):
 
 ### Notebook 06
 
-Los números salen de este fragmento. Usa los mismos modelos, el mismo recorte y los mismos *folds* que el notebook. El ejercicio 1 ajusta 20 modelos y tarda unos 30 segundos.
+Los números salen de este fragmento. Usa los mismos modelos, el mismo recorte y los mismos *folds* que el notebook. El ejercicio 1 ajusta 40 modelos, la mitad con 600 árboles, y tarda unos dos minutos.
 
 ```python
 import numpy as np
 from doubleml import DoubleMLData, DoubleMLIRM
 from lightgbm import LGBMClassifier
-from scipy.optimize import brentq
 from sklearn.model_selection import StratifiedKFold
 
 from causal_credit.estimators import FLEXIBLE_LGBM_PARAMS, REGULARIZED_LGBM_PARAMS, design_matrix
 from causal_credit.simulation import COVARIATES, simulate_limit_campaign
 
 T, Y = "limit_increase", "default_12m"
-params = {**FLEXIBLE_LGBM_PARAMS, **REGULARIZED_LGBM_PARAMS}
+REGULARIZED = {**FLEXIBLE_LGBM_PARAMS, **REGULARIZED_LGBM_PARAMS}
+LOOSER = {**REGULARIZED, "n_estimators": 600}
 
 
-def fit_irm(features, t, y):
+def fit_irm(features, t, y, params=REGULARIZED):
     data = DoubleMLData(
         features.assign(**{Y: y, T: t}), y_col=Y, d_cols=T, x_cols=list(features.columns)
     )
@@ -213,19 +213,19 @@ def fit_irm(features, t, y):
     return irm
 
 
-# Exercise 1: the oracle in campaigns 0 to 9 (simulator only).
+# Exercise 1 (simulator only): regularized and looser DoubleML, without and with job_stability.
 gaps = []
 for seed in range(10):
     r = simulate_limit_campaign(seed=seed)
     x = design_matrix(r.observed, COVARIATES)
     t, y = r.observed[T].to_numpy(), r.observed[Y].to_numpy()
-    job = r.truth["job_stability"].to_numpy()
-    observed = fit_irm(x, t, y).coef[0] - r.params["true_ate"]
-    oracle = fit_irm(x.assign(job_stability=job), t, y).coef[0] - r.params["true_ate"]
-    gaps.append((observed, oracle))
-    print(seed, f"{observed:+.4f}", f"{oracle:+.4f}")
+    oracle_x = x.assign(job_stability=r.truth["job_stability"].to_numpy())
+    row = [fit_irm(f, t, y, p).coef[0] for f in (x, oracle_x) for p in (REGULARIZED, LOOSER)]
+    gaps.append(np.array(row) - r.params["true_ate"])
+    print(seed, np.round(gaps[-1], 4))
 g = np.array(gaps)
-print(f"{g[:, 0].mean():+.4f} {g[:, 1].mean():+.4f} {1 - g[:, 1].mean() / g[:, 0].mean():.2f}")
+# Columns: observed regularized, observed looser, oracle regularized, oracle looser.
+print("mean", np.round(g.mean(axis=0), 4), "below truth", (g < 0).sum(axis=0))
 
 # Exercise 2: other benchmarks, seed 2026.
 r = simulate_limit_campaign(seed=2026)
@@ -238,20 +238,26 @@ def point_lower(cf_y, cf_d, rho):
     return irm.sensitivity_params["theta"]["lower"][0]
 
 
-def lower_at_multiple(k, cf_y, cf_d, rho):
-    return point_lower(k * cf_y, k * cf_d, rho)
+def multiple(b, rho):
+    # Bisection for the k that takes the point lower bound to zero.
+    low, high = 0.0, 0.99 / b.cf_d
+    for _ in range(50):
+        k = (low + high) / 2
+        if point_lower(k * b.cf_y, k * b.cf_d, rho) > 0:
+            low = k
+        else:
+            high = k
+    return (low + high) / 2
 
 
 for col in ["monthly_income_pen", "bureau_score", "utilization_pre"]:
     b = irm.sensitivity_benchmark(benchmarking_set=[col]).iloc[0]
     print(col, b.round(4).to_dict(), f"{point_lower(b.cf_y, b.cf_d, b.rho):+.4f}")
     if b.cf_y > 0:  # with cf_y = 0 the bias bound is zero for every multiple
-        for rho in (b.rho, 1.0):
-            k = brentq(lower_at_multiple, 0, 0.99 / b.cf_d, args=(b.cf_y, b.cf_d, rho))
-            print(f"  rho {rho:+.3f}: k = {k:.2f}")
+        print(f"  k = {multiple(b, b.rho):.2f} with its rho, {multiple(b, 1.0):.2f} with rho = 1")
 ```
 
-**1. El oráculo en otras campañas.** Con las semillas 0 a 9, el `DoubleMLIRM` observado queda en promedio 1.26 pp por debajo de la verdad, y el oráculo 0.56 pp por debajo. En promedio, `job_stability` cierra el 56% de la brecha. El oráculo queda por debajo de la verdad en 9 de las 10 campañas. La excepción es la semilla 5, donde se pasa 0.90 pp por arriba. Con la semilla 2026 del notebook cierra 0.33 de 0.81 pp, alrededor del 40%. La respuesta que buscamos es que el *confounder* oculto explica una parte grande de la brecha de los bloques 4 y 5, pero no toda. El resto no es confusión omitida, porque en el simulador `job_stability` es la única variable oculta (`TRUE_DAG_EDGES` solo le agrega esa al grafo del analista) y el oráculo la incluye. El repositorio no diagnostica de dónde sale el resto. Si un alumno pregunta, conviene volver al último punto de "Cuándo se rompe". La sensibilidad cubre un solo tipo de error.
+**1. Un DoubleML menos regularizado.** Con las semillas 0 a 9, el oráculo regularizado del notebook queda en promedio 0.56 pp por debajo de la verdad, por debajo en 9 de 10. Con 600 árboles en lugar de 200 queda 0.31 pp por debajo, por debajo en 7 de 10. El oráculo logístico del notebook queda 0.19 pp por debajo. El modelo observado, sin `job_stability`, pasa de -1.26 a -1.12 pp. Agregar árboles acerca el oráculo a la verdad sin agregar ninguna variable, así que parte de lo que queda depende del aprendiz. Es error al estimar los modelos auxiliares, no confusión. La respuesta que buscamos tiene dos partes. La brecha de los bloques 4 y 5 mezcla un *confounder* oculto y error de estimación. El análisis de sensibilidad solo habla del primero. Si un alumno propone "entonces usemos siempre 600 árboles", recuérdale el bloque 5. Menos regularización también puede mandar el *propensity* al recorte, y en tu trabajo no hay verdad contra la cual elegir. Lo que se puede hacer es revisar el *overlap* y el ESS, y reportar la estimación con más de un aprendiz.
 
 **2. Otros *benchmarks*.** Con la semilla 2026, el ingreso da $c_Y = 0.0117$, $c_D = 0.0291$ y $\rho = -0.454$, y hacen falta 1.73 veces su fuerza para llevar la cota inferior a cero (0.80 con $\rho = 1$), como en el notebook. `bureau_score` es mucho más fuerte, con $c_Y = 0.0373$, $c_D = 0.1797$ y $\rho = -0.438$. Sin el score, la estimación baja 2.78 pp. Un *confounder* tan fuerte como el score, con su $\rho$, deja la cota inferior en -2.08 pp. Bastan 0.40 veces su fuerza para llegar a cero, y 0.18 veces con $\rho = 1$. La frase pasa a ser "un *confounder* con 0.4 veces la fuerza del score bastaría para llevar el efecto a cero". `utilization_pre` da $c_Y = 0$, $c_D = 0.0137$ y $\rho = 1$, con un `delta_theta` de +0.08 pp. DoubleML recorta $c_Y$ a [0, 1], y el 0 dice que con esta semilla y estos modelos quitar la utilización no empeora el modelo del resultado. El $\rho = 1$ es el valor que DoubleML pone cuando no lo puede calcular. Con $c_Y = 0$ la cota del sesgo es cero, así que ningún múltiplo de la utilización lleva la cota a cero. La respuesta que buscamos es que la conclusión depende de contra qué variable compares. Frente al ingreso la estimación resiste, y frente al score no. En un comité conviene mostrar dos o tres *benchmarks*, incluido el más fuerte, y discutir con el negocio si lo que falta se parece más al ingreso o al score. En el notebook, la conclusión frente al ingreso coincidió con la que da la fuerza verdadera de `job_stability`, pero eso solo se puede comprobar en el simulador.
 
