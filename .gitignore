@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Superpowers working documents (specs, plans, ledgers): kept local, never committed
+docs/superpowers/
+.superpowers/
+outputs/
