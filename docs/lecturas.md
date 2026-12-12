@@ -8,6 +8,12 @@ Todas son gratuitas en línea. Están ordenadas por tema, y cada una dice para q
 - **Facure, *Causal Inference for the Brave and True*.** Léelo para repasar cada bloque con código en Python y ejemplos de negocio. También tiene capítulos de variables instrumentales (8 y 9), control sintético (15) y efectos heterogéneos (18 a 21). https://matheusfacure.github.io/python-causality-handbook/
 - **Facure, *Inferencia Causal para los Valientes y Verdaderos*, traducción al español de donelianc.** Léelo si prefieres el libro anterior en español. El enlace está en el README del proyecto original. https://github.com/donelianc/introduccion-inferencia-causal
 
+## Experimentos frente a datos observacionales
+
+- **Gordon, Moakler y Zettelmeyer (2023), "Close Enough? A Large-Scale Exploration of Non-Experimental Approaches to Advertising Measurement".** Léelo para ver el caso de Facebook del bloque 2. Con 663 experimentos y más de 5,000 variables por usuario, Double ML no reproduce el efecto que mide el sorteo. https://arxiv.org/abs/2201.07055
+- **Imbens y Xu (2025), "Comparing Experimental and Nonexperimental Methods: What Lessons Have We Learned Four Decades After LaLonde (1986)?".** Léelo para ver qué revisar antes de creerle a un método observacional. Pone el *overlap*, la revisión de cómo se asignó el tratamiento y las pruebas de validación en el centro. https://arxiv.org/abs/2406.00827
+- **Aydin (2022), "Consumption Response to Credit Expansions: Evidence from Experimental Assignment of 45,307 Credit Lines".** Léelo para ver a un banco que sorteó aumentos de límite, un caso real parecido a la campaña sorteada del bloque 2, aunque mide deuda y gasto, no default. https://www.aeaweb.org/doi/10.1257/aer.20191178
+
 ## Machine learning para inferencia causal
 
 - **Chernozhukov, Hansen, Kallus, Spindler y Syrgkanis, *Applied Causal Inference Powered by ML and AI*.** Léelo para Double ML y *cross-fitting*, con la teoría detrás del bloque 5. También cubre variables instrumentales. https://causalml-book.org

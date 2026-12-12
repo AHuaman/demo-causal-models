@@ -43,6 +43,8 @@ Si vas tarde, recorta primero el bloque 8 y después el bloque 7. El cierre con 
 
 Dentro de los bloques centrales, lo que menos se pierde al acortar es el gráfico de contornos del notebook 06. Si das el bloque 7, que es de la segunda mitad, lo que menos se pierde es su variante manipulada. No recortes la sección "La brecha que queda" del notebook 06, que separa el *confounder* oculto del error de estimación.
 
+Si el bloque 2 se alarga, deja como lectura la sección "Experimento u observación: lo que cuesta no sortear" del notebook 02. Si te queda un minuto, muestra en pantalla su tabla "La cuenta que pagas", que anuncia qué supuesto trata cada bloque de la sesión.
+
 ## Planes B
 
 **El entorno de un estudiante falla en clase.** Los ocho notebooks están guardados con sus salidas. El estudiante abre el notebook en GitHub o en Jupyter sin ejecutarlo y sigue la clase leyendo las salidas. Después de clase, borra `.venv`, vuelve a correr `uv sync` y `doctor`, y te manda la salida.
